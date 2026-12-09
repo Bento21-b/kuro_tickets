@@ -9,12 +9,12 @@
 | ด้าน | รายละเอียดการออกแบบ |
 | :--- | :--- |
 | **Performance (`resmon`)** | **0.00ms Idle** — ไม่มี `while true` polling loop ใน Client ทำงานแบบ Event & Command Driven ล้วน |
-| **Server-Side Security** | เช็กสิทธิ์ Admin (`Config.AdminGroups`), ดึงพิกัดผู้เล่น (`GetEntityCoords(GetPlayerPed(source))`), ตรวจความยาวข้อความ และ Whitelist หมวดหมู่/สถานะ **บน Server ทั้งหมด** (ไม่เชื่อข้อมูลจาก Client) |
+| **Server-Side Security** | เช็กสิทธิ์ Admin (`Config.AdminGroups`), ดึงพิกัดผู้เล่น (`GetEntityCoords(GetPlayerPed(source))`), นับความยาวข้อความไทยด้วย `utf8.len()` และ Whitelist หมวดหมู่/สถานะ **บน Server ทั้งหมด** |
 | **Anti-Spam & Memory Safety** | จำกัด Cooldown ต่อผู้เล่นบน Server และเคลียร์ cache ใน `playerDropped` ป้องกัน Memory Leak |
 | **Database & SQLi Safe** | ใช้ `oxmysql` แบบ async parameterized query (`?`) พร้อม SQL Index สำหรับคิวรีตามสถานะและเวลา (`idx_status_created`) |
 | **Frontend Security (NUI)** | เขียนด้วย Vanilla HTML/CSS/JS เบาและโหลดไว พร้อมฟังก์ชัน `escapeHtml()` ป้องกัน XSS ทุกช่องแสดงผล |
-| **UX & Stability** | คืนค่า `SetNuiFocus(false, false)` อัตโนมัติเมื่อผู้เล่นตาย (`esx:onPlayerDeath`) หรือรีสตาร์ทสคริปต์ (`onResourceStop`) และพรีโหลด Collision ก่อนวาร์ปแอดมิน (`RequestCollisionAtCoord`) กันตกแมพ |
-| **Team Workflow** | แจ้งเตือนแอดมินออนไลน์ในเกมทันที + ส่ง Rich Embed เข้า **Discord Webhook** เมื่อสร้างหรือปิด Ticket |
+| **UX & Stability** | คืนค่า `SetNuiFocus(false, false)` อัตโนมัติเมื่อผู้เล่นตาย (`esx:onPlayerDeath`) หรือรีสตาร์ทสคริปต์ (`onResourceStop`) และฟรีซตัวละคร/รถระหว่างรอ `RequestCollisionAtCoord` โหลด กันวาร์ปตกแมพ |
+| **Team Workflow** | แจ้งเตือนแอดมินออนไลน์ในเกมทันที + ส่ง Rich Embed เข้า **Discord Webhook** (อ่านค่า Convar เฉพาะฝั่ง Server ใน `server/main.lua` ไม่ปะปนใน Shared Config) |
 
 ---
 

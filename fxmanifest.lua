@@ -2,8 +2,8 @@ fx_version 'cerulean'
 game 'gta5'
 lua54 'yes'
 
-author 'Your Name'
-description 'In-Game Bug Report & Support Ticket System with Admin Dashboard (ESX Legacy + oxmysql)'
+author 'Supawit Sukprasert (Ball)'
+description 'In-Game Bug Report & Ticket System with Admin Dashboard (ESX Legacy + oxmysql)'
 version '1.0.0'
 
 shared_scripts {
