@@ -4,7 +4,6 @@
     const isFiveM = typeof window.GetParentResourceName === 'function';
     const resourceName = isFiveM ? window.GetParentResourceName() : 'kuro_tickets';
 
-    // DOM refs
     const app = document.getElementById('app');
     const panel = document.querySelector('.panel');
     const panelTitle = document.getElementById('panel-title');
@@ -25,15 +24,14 @@
     const ticketListEl = document.getElementById('ticket-list');
     const ticketDetailEl = document.getElementById('ticket-detail');
 
-    // Local state
     let currentMode = 'report';
     let currentFilter = 'all';
     let ticketsCache = [];
     let selectedTicketId = null;
 
-    // Mock dataset used ONLY in Browser Preview Mode (outside FiveM)
+    // ใช้ข้อมูลจำลองเฉพาะตอนเปิดไฟล์นี้บนเบราว์เซอร์เพื่อทดสอบ UI
     let mockNextId = 104;
-    let mockTickets = [
+    const mockTickets = [
         {
             id: 103,
             reporter_identifier: 'char1:9a82b4c1',
@@ -75,7 +73,7 @@
             coords_y: -255.80,
             coords_z: 35.61,
             status: 'resolved',
-            assigned_to: 'Dev_Kuro',
+            assigned_to: 'Dev_Ball',
             resolution_note: 'เพิ่ม handler esx:onPlayerDeath ปิด SetNuiFocus(false, false) เรียบร้อย',
             created_at: '2026-12-09 18:30'
         }
@@ -94,7 +92,6 @@
         resolved: 'Resolved'
     };
 
-    // XSS-safe HTML escaper
     function escapeHtml(value) {
         return String(value ?? '')
             .replace(/&/g, '&amp;')
@@ -113,17 +110,24 @@
         }, 4000);
     }
 
-    // Unified FiveM NUI fetch / Browser Preview mock transport
     async function postNui(endpoint, payload = {}) {
-        if (isFiveM) {
+        if (!isFiveM) {
+            return handleMockEndpoint(endpoint, payload);
+        }
+
+        try {
             const resp = await fetch(`https://${resourceName}/${endpoint}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json; charset=UTF-8' },
                 body: JSON.stringify(payload)
             });
-            return resp.json();
+            if (!resp.ok) {
+                return { ok: false, message: 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้' };
+            }
+            return await resp.json();
+        } catch {
+            return { ok: false, message: 'การเชื่อมต่อขัดข้อง กรุณาลองใหม่' };
         }
-        return handleMockEndpoint(endpoint, payload);
     }
 
     function handleMockEndpoint(endpoint, payload) {
@@ -136,6 +140,10 @@
                 return { ok: false, message: 'กรุณากรอกหัวข้อและรายละเอียดให้ครบถ้วน' };
             }
             const id = mockNextId++;
+            const now = new Date();
+            const pad = (n) => String(n).padStart(2, '0');
+            const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+
             mockTickets.unshift({
                 id,
                 reporter_identifier: 'char1:demo_user',
@@ -149,12 +157,12 @@
                 status: 'open',
                 assigned_to: null,
                 resolution_note: '',
-                created_at: new Date().toISOString().slice(0, 16).replace('T', ' ')
+                created_at: stamp
             });
             return {
                 ok: true,
                 ticketId: id,
-                message: `ส่ง Ticket #${id} เรียบร้อยแล้ว (ลองกดสลับไปมุมมองแอดมินด้านบนเพื่อดูรายการที่เพิ่งสร้างได้เลย!)`
+                message: `ส่ง Ticket #${id} เรียบร้อยแล้ว (สลับไปมุมมองแอดมินด้านบนเพื่อดูรายการที่เพิ่งสร้างได้เลย)`
             };
         }
 
@@ -166,7 +174,7 @@
             const found = mockTickets.find((t) => t.id === Number(payload.id));
             if (!found) return { ok: false, message: 'ไม่พบ Ticket' };
             found.status = payload.status;
-            found.assigned_to = 'Admin_Preview';
+            found.assigned_to = 'Admin_Ball';
             found.resolution_note = payload.resolution_note || '';
             return { ok: true, message: `อัปเดต Ticket #${found.id} เป็น ${found.status} แล้ว` };
         }
@@ -208,7 +216,7 @@
 
     function closeUI() {
         if (!isFiveM) {
-            showToast('อยู่ในโหมด Live Preview บนเบราว์เซอร์ (กดสลับมุมมองที่แถบด้านบนได้ครับ)', 'success');
+            showToast('อยู่ในโหมดทดสอบบนเบราว์เซอร์ (สลับมุมมองได้จากแถบด้านบน)', 'success');
             return;
         }
         app.classList.add('hidden');
@@ -294,7 +302,7 @@
 
             <div class="detail-meta-grid">
                 <div class="meta-box">
-                    <div class="meta-label">ผู้แจ้ง (Character)</div>
+                    <div class="meta-label">ผู้แจ้ง</div>
                     <div class="meta-val">${escapeHtml(ticket.reporter_name)}</div>
                 </div>
                 <div class="meta-box">
@@ -302,11 +310,11 @@
                     <div class="meta-val">${escapeHtml(ticket.created_at || '-')}</div>
                 </div>
                 <div class="meta-box">
-                    <div class="meta-label">พิกัดจุดเกิดเหตุ (Server Coords)</div>
+                    <div class="meta-label">พิกัดจุดเกิดเหตุ</div>
                     <div class="meta-val">${escapeHtml(coordsText)}</div>
                 </div>
                 <div class="meta-box">
-                    <div class="meta-label">ผู้รับผิดชอบ (Assigned Admin)</div>
+                    <div class="meta-label">ผู้รับผิดชอบ</div>
                     <div class="meta-val">${escapeHtml(ticket.assigned_to || 'ยังไม่มีผู้รับงาน')}</div>
                 </div>
             </div>
@@ -328,15 +336,9 @@
             </div>
 
             <div class="action-bar">
-                <button type="button" class="btn btn-ghost btn-sm" id="btn-tp" data-id="${Number(ticket.id)}">
-                    วาร์ปไปจุดเกิดเหตุ
-                </button>
-                <button type="button" class="btn btn-primary btn-sm" id="btn-claim" data-id="${Number(ticket.id)}">
-                    รับงาน (In Progress)
-                </button>
-                <button type="button" class="btn btn-success btn-sm" id="btn-resolve" data-id="${Number(ticket.id)}">
-                    ปิดงาน (Resolved)
-                </button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-tp">วาร์ปไปจุดเกิดเหตุ</button>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-claim">รับงาน (In Progress)</button>
+                <button type="button" class="btn btn-success btn-sm" id="btn-resolve">ปิดงาน (Resolved)</button>
             </div>
         `;
 
@@ -369,7 +371,6 @@
         }
     }
 
-    // Event bindings
     document.getElementById('btn-close').addEventListener('click', closeUI);
     document.getElementById('btn-cancel-report').addEventListener('click', closeUI);
     document.getElementById('btn-refresh').addEventListener('click', loadTickets);
@@ -440,7 +441,6 @@
         }
     });
 
-    // FiveM NUI message listener
     window.addEventListener('message', (event) => {
         const data = event.data;
         if (!data || !data.action) return;
@@ -451,7 +451,6 @@
         }
     });
 
-    // Enable Interactive Preview Mode automatically when opened in a normal browser
     if (!isFiveM) {
         document.body.classList.add('browser-preview');
         previewBar.classList.remove('hidden');
