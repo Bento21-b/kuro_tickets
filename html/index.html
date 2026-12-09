@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KURO TICKETS — In-Game Support &amp; Bug Tracker</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+    <!-- Shown automatically ONLY when opened outside FiveM (for Portfolio Live Preview) -->
+    <div id="preview-bar" class="preview-bar hidden">
+        <span class="preview-badge">LIVE NUI PREVIEW MODE (Mock Data)</span>
+        <div class="preview-actions">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-preview-report">มุมมองผู้เล่น (/report)</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-preview-admin">มุมมองแอดมิน (/tickets)</button>
+        </div>
+    </div>
+
+    <div id="app" class="app-backdrop hidden" role="dialog" aria-modal="true">
+        <div class="panel">
+            <!-- Top Japanese-inspired Red Accent Bar -->
+            <div class="accent-strip"></div>
+
+            <!-- Header -->
+            <header class="panel-header">
+                <div class="brand">
+                    <div class="brand-emblem" aria-hidden="true">黒</div>
+                    <div>
+                        <p class="brand-kicker">SUPPORT &amp; BUG TRACKER</p>
+                        <h1 id="panel-title" class="panel-title">แจ้งปัญหาภายในเซิร์ฟเวอร์</h1>
+                    </div>
+                </div>
+                <div class="header-right">
+                    <span id="mode-pill" class="mode-pill">PLAYER REPORT</span>
+                    <button type="button" id="btn-close" class="icon-close" title="ปิดหน้าต่าง (ESC)">&times;</button>
+                </div>
+            </header>
+
+            <!-- Toast Alert -->
+            <div id="toast" class="toast hidden" role="status"></div>
+
+            <!-- VIEW 1: PLAYER REPORT FORM (/report) -->
+            <section id="view-report" class="view hidden">
+                <form id="report-form" class="report-form" novalidate>
+                    <div class="form-row">
+                        <label for="input-category">หมวดหมู่ปัญหา</label>
+                        <div class="category-grid" id="category-grid">
+                            <button type="button" class="cat-card active" data-cat="bug">
+                                <span class="cat-dot dot-red"></span>
+                                <span>Bug / ระบบมีปัญหา</span>
+                            </button>
+                            <button type="button" class="cat-card" data-cat="exploit">
+                                <span class="cat-dot dot-crimson"></span>
+                                <span>Exploit / ช่องโหว่</span>
+                            </button>
+                            <button type="button" class="cat-card" data-cat="player">
+                                <span class="cat-dot dot-amber"></span>
+                                <span>Player / แจ้งผู้เล่น</span>
+                            </button>
+                            <button type="button" class="cat-card" data-cat="suggestion">
+                                <span class="cat-dot dot-blue"></span>
+                                <span>Suggestion / เสนอแนะ</span>
+                            </button>
+                        </div>
+                        <input type="hidden" id="input-category" value="bug" />
+                    </div>
+
+                    <div class="form-row">
+                        <div class="label-line">
+                            <label for="input-title">หัวข้อปัญหา</label>
+                            <span id="title-counter" class="counter">0 / 100</span>
+                        </div>
+                        <input
+                            type="text"
+                            id="input-title"
+                            maxlength="100"
+                            placeholder="เช่น จุดขายของฟาร์มกด E ไม่ติด / หน้าต่าง Inventory ค้าง"
+                            required
+                        />
+                    </div>
+
+                    <div class="form-row">
+                        <div class="label-line">
+                            <label for="input-desc">รายละเอียดและขั้นตอนที่ทำให้เกิดปัญหา</label>
+                            <span id="desc-counter" class="counter">0 / 1000</span>
+                        </div>
+                        <textarea
+                            id="input-desc"
+                            rows="5"
+                            maxlength="1000"
+                            placeholder="ระบุสิ่งที่เกิดขึ้นก่อนเกิดบัค เพื่อให้ทีมงานและ Dev ตรวจสอบได้ไวที่สุด..."
+                            required
+                        ></textarea>
+                    </div>
+
+                    <div class="info-note">
+                        ระบบจะแนบ <strong>พิกัดปัจจุบัน (Coords)</strong> และ <strong>ชื่อตัวละคร</strong> ฝั่ง Server ให้อัตโนมัติ พร้อมแจ้งเตือนทีมงานทันที
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="button" id="btn-cancel-report" class="btn btn-ghost">ยกเลิก (ESC)</button>
+                        <button type="submit" id="btn-submit-report" class="btn btn-primary">ส่ง Ticket แจ้งทีมงาน</button>
+                    </div>
+                </form>
+            </section>
+
+            <!-- VIEW 2: ADMIN TICKET DASHBOARD (/tickets) -->
+            <section id="view-admin" class="view hidden">
+                <div class="admin-toolbar">
+                    <div class="filter-tabs" id="filter-tabs">
+                        <button type="button" class="tab active" data-status="all">ทั้งหมด <span id="cnt-all" class="tab-count">0</span></button>
+                        <button type="button" class="tab" data-status="open">รอดำเนินการ <span id="cnt-open" class="tab-count">0</span></button>
+                        <button type="button" class="tab" data-status="in_progress">กำลังตรวจ <span id="cnt-progress" class="tab-count">0</span></button>
+                        <button type="button" class="tab" data-status="resolved">แก้ไขแล้ว <span id="cnt-resolved" class="tab-count">0</span></button>
+                    </div>
+                    <button type="button" id="btn-refresh" class="btn btn-ghost btn-sm">รีเฟรช</button>
+                </div>
+
+                <div class="admin-layout">
+                    <!-- Ticket List -->
+                    <aside class="ticket-list" id="ticket-list">
+                        <div class="empty-state">กำลังโหลดรายการ Ticket...</div>
+                    </aside>
+
+                    <!-- Ticket Detail Drawer -->
+                    <main class="ticket-detail" id="ticket-detail">
+                        <div class="empty-state">เลือกรายการ Ticket ทางซ้ายเพื่อดูรายละเอียดและจัดการ</div>
+                    </main>
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
