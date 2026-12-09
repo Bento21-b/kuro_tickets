@@ -1,23 +1,24 @@
 local lastReportAt = {}
+local discordWebhook = GetConvar('kuro_tickets_webhook', '')
 
--- Trim whitespace helper
 local function trim(str)
     if type(str) ~= 'string' then return '' end
     return (str:gsub('^%s*(.-)%s*$', '%1'))
 end
 
--- Strict server-side admin check (never trust client flags)
+-- ใช้ utf8.len เพื่อนับจำนวนตัวอักษรไทยให้ตรงกับ VARCHAR ใน MySQL (ไม่นับเป็น byte)
+local function charLen(str)
+    return utf8.len(str) or #str
+end
+
 local function isAdmin(xPlayer)
     if not xPlayer then return false end
     local group = xPlayer.getGroup()
     return group ~= nil and Config.AdminGroups[group] == true
 end
 
--- Send formatted embed to Discord Webhook (fails silently if webhook not set)
 local function sendDiscordLog(title, description, color, fields)
-    if not Config.DiscordWebhook or Config.DiscordWebhook == '' then
-        return
-    end
+    if discordWebhook == '' then return end
 
     local payload = {
         username = Config.DiscordBotName,
@@ -28,17 +29,17 @@ local function sendDiscordLog(title, description, color, fields)
                 color = color or 14431557,
                 fields = fields or {},
                 footer = {
-                    text = 'kuro_tickets • ' .. os.date('%Y-%m-%d %H:%M:%S')
+                    text = 'kuro_tickets | ' .. os.date('%Y-%m-%d %H:%M:%S')
                 }
             }
         }
     }
 
     PerformHttpRequest(
-        Config.DiscordWebhook,
+        discordWebhook,
         function(statusCode)
-            if statusCode < 200 or statusCode >= 300 then
-                print(('[kuro_tickets] Discord webhook returned HTTP %s'):format(tostring(statusCode)))
+            if not statusCode or statusCode < 200 or statusCode >= 300 then
+                print(('[kuro_tickets] Discord webhook failed (HTTP %s)'):format(tostring(statusCode)))
             end
         end,
         'POST',
@@ -47,31 +48,25 @@ local function sendDiscordLog(title, description, color, fields)
     )
 end
 
--- Notify all online admins in-game
 local function notifyOnlineAdmins(message)
     local xPlayers = ESX.GetExtendedPlayers()
     for i = 1, #xPlayers do
         local target = xPlayers[i]
         if isAdmin(target) then
             target.showNotification(message)
-            TriggerClientEvent('kuro_tickets:client:adminAlert', target.source, message)
+            TriggerClientEvent('kuro_tickets:client:adminAlert', target.source)
         end
     end
 end
 
--- Clean up cooldown cache when player disconnects (prevents memory leak)
 AddEventHandler('playerDropped', function()
-    local src = source
-    lastReportAt[src] = nil
+    lastReportAt[source] = nil
 end)
 
--- Callback: Check if requesting player is an admin
 ESX.RegisterServerCallback('kuro_tickets:server:isAdmin', function(source, cb)
-    local xPlayer = ESX.GetPlayerFromId(source)
-    cb(isAdmin(xPlayer))
+    cb(isAdmin(ESX.GetPlayerFromId(source)))
 end)
 
--- Callback: Create a new player report ticket
 ESX.RegisterServerCallback('kuro_tickets:server:createTicket', function(source, cb, data)
     local xPlayer = ESX.GetPlayerFromId(source)
     if not xPlayer then
@@ -79,13 +74,11 @@ ESX.RegisterServerCallback('kuro_tickets:server:createTicket', function(source, 
     end
 
     if type(data) ~= 'table' then
-        return cb({ ok = false, message = 'ข้อมูลคำร้องไม่ถูกต้อง' })
+        return cb({ ok = false, message = 'ข้อมูลไม่ถูกต้อง' })
     end
 
-    -- 1. Anti-Spam Cooldown Check (server-side)
     local now = os.time()
-    local prev = lastReportAt[source] or 0
-    local remaining = Config.ReportCooldownSeconds - (now - prev)
+    local remaining = Config.ReportCooldownSeconds - (now - (lastReportAt[source] or 0))
     if remaining > 0 then
         return cb({
             ok = false,
@@ -93,30 +86,32 @@ ESX.RegisterServerCallback('kuro_tickets:server:createTicket', function(source, 
         })
     end
 
-    -- 2. Whitelist & Input Length Validation
     local category = trim(data.category)
-    if not Config.Categories[category] then
+    local catMeta = Config.Categories[category]
+    if not catMeta then
         return cb({ ok = false, message = 'หมวดหมู่ที่เลือกไม่ถูกต้อง' })
     end
 
     local title = trim(data.title)
     local description = trim(data.description)
+    local titleLen = charLen(title)
+    local descLen = charLen(description)
 
-    if #title < 3 or #title > Config.MaxTitleLength then
+    if titleLen < 3 or titleLen > Config.MaxTitleLength then
         return cb({
             ok = false,
             message = ('หัวข้อต้องยาวระหว่าง 3–%d ตัวอักษร'):format(Config.MaxTitleLength)
         })
     end
 
-    if #description < 5 or #description > Config.MaxDescriptionLength then
+    if descLen < 5 or descLen > Config.MaxDescriptionLength then
         return cb({
             ok = false,
             message = ('รายละเอียดต้องยาวระหว่าง 5–%d ตัวอักษร'):format(Config.MaxDescriptionLength)
         })
     end
 
-    -- 3. Server-Authoritative Coordinates (anti-spoof)
+    -- ดึงพิกัดจาก Server Ped โดยตรงเพื่อกันการปลอมค่าจาก Client
     local x, y, z = 0.0, 0.0, 0.0
     local ped = GetPlayerPed(source)
     if ped and ped ~= 0 then
@@ -129,7 +124,6 @@ ESX.RegisterServerCallback('kuro_tickets:server:createTicket', function(source, 
     local identifier = xPlayer.getIdentifier()
     local reporterName = xPlayer.getName()
 
-    -- 4. Insert into MySQL with parameterized query (SQLi-safe)
     local insertId = MySQL.insert.await(
         [[
             INSERT INTO kuro_tickets
@@ -140,13 +134,11 @@ ESX.RegisterServerCallback('kuro_tickets:server:createTicket', function(source, 
     )
 
     if not insertId then
-        return cb({ ok = false, message = 'เกิดข้อผิดพลาดในการบันทึกฐานข้อมูล' })
+        return cb({ ok = false, message = 'บันทึกข้อมูลไม่สำเร็จ กรุณาลองใหม่' })
     end
 
     lastReportAt[source] = now
 
-    -- 5. Notify online admins + Discord Webhook
-    local catMeta = Config.Categories[category]
     notifyOnlineAdmins(('~r~[Ticket #%d]~s~ %s แจ้ง %s: %s'):format(insertId, reporterName, catMeta.label, title))
 
     sendDiscordLog(
@@ -154,9 +146,9 @@ ESX.RegisterServerCallback('kuro_tickets:server:createTicket', function(source, 
         description,
         catMeta.color,
         {
-            { name = 'ผู้แจ้ง (Player)', value = ('%s (ID: %d)'):format(reporterName, source), inline = true },
-            { name = 'หมวดหมู่ (Category)', value = catMeta.label, inline = true },
-            { name = 'พิกัด (Coords)', value = ('`%.2f, %.2f, %.2f`'):format(x, y, z), inline = false }
+            { name = 'ผู้แจ้ง', value = ('%s (ID: %d)'):format(reporterName, source), inline = true },
+            { name = 'หมวดหมู่', value = catMeta.label, inline = true },
+            { name = 'พิกัด', value = ('`%.2f, %.2f, %.2f`'):format(x, y, z), inline = false }
         }
     )
 
@@ -167,11 +159,10 @@ ESX.RegisterServerCallback('kuro_tickets:server:createTicket', function(source, 
     })
 end)
 
--- Callback: Fetch tickets for Admin Dashboard
 ESX.RegisterServerCallback('kuro_tickets:server:getTickets', function(source, cb, filterStatus)
     local xPlayer = ESX.GetPlayerFromId(source)
     if not isAdmin(xPlayer) then
-        return cb({ ok = false, message = 'คุณไม่มีสิทธิ์เข้าถึงหน้าผู้ดูแลระบบ', tickets = {} })
+        return cb({ ok = false, message = 'ไม่มีสิทธิ์เข้าถึงหน้าผู้ดูแลระบบ', tickets = {} })
     end
 
     local rows
@@ -205,7 +196,6 @@ ESX.RegisterServerCallback('kuro_tickets:server:getTickets', function(source, cb
     cb({ ok = true, tickets = rows or {} })
 end)
 
--- Callback: Update ticket status / assign admin / save resolution note
 ESX.RegisterServerCallback('kuro_tickets:server:updateTicket', function(source, cb, data)
     local xPlayer = ESX.GetPlayerFromId(source)
     if not isAdmin(xPlayer) then
@@ -220,7 +210,7 @@ ESX.RegisterServerCallback('kuro_tickets:server:updateTicket', function(source, 
     local status = trim(data.status)
     local note = trim(data.resolution_note)
 
-    if not ticketId or ticketId <= 0 then
+    if not ticketId or ticketId <= 0 or math.floor(ticketId) ~= ticketId then
         return cb({ ok = false, message = 'รหัส Ticket ไม่ถูกต้อง' })
     end
 
@@ -228,7 +218,7 @@ ESX.RegisterServerCallback('kuro_tickets:server:updateTicket', function(source, 
         return cb({ ok = false, message = 'สถานะไม่ถูกต้อง' })
     end
 
-    if #note > Config.MaxNoteLength then
+    if charLen(note) > Config.MaxNoteLength then
         return cb({ ok = false, message = ('หมายเหตุยาวเกิน %d ตัวอักษร'):format(Config.MaxNoteLength) })
     end
 
@@ -252,7 +242,7 @@ ESX.RegisterServerCallback('kuro_tickets:server:updateTicket', function(source, 
             note ~= '' and note or 'ปิดงานโดยไม่มีหมายเหตุเพิ่มเติม',
             3066993,
             {
-                { name = 'ผู้ดำเนินการ (Admin)', value = adminName, inline = true },
+                { name = 'ผู้ดำเนินการ', value = adminName, inline = true },
                 { name = 'สถานะ', value = 'Resolved', inline = true }
             }
         )
@@ -261,7 +251,6 @@ ESX.RegisterServerCallback('kuro_tickets:server:updateTicket', function(source, 
     cb({ ok = true, message = ('อัปเดต Ticket #%d เป็น %s แล้ว'):format(ticketId, status) })
 end)
 
--- Callback: Validate admin & return coordinates for safe teleport
 ESX.RegisterServerCallback('kuro_tickets:server:getTeleportCoords', function(source, cb, ticketId)
     local xPlayer = ESX.GetPlayerFromId(source)
     if not isAdmin(xPlayer) then
@@ -269,12 +258,12 @@ ESX.RegisterServerCallback('kuro_tickets:server:getTeleportCoords', function(sou
     end
 
     local id = tonumber(ticketId)
-    if not id or id <= 0 then
+    if not id or id <= 0 or math.floor(id) ~= id then
         return cb({ ok = false, message = 'รหัส Ticket ไม่ถูกต้อง' })
     end
 
     local row = MySQL.single.await(
-        'SELECT id, coords_x, coords_y, coords_z FROM kuro_tickets WHERE id = ?',
+        'SELECT coords_x, coords_y, coords_z FROM kuro_tickets WHERE id = ?',
         { id }
     )
 
