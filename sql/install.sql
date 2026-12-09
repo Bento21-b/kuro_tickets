@@ -1,6 +1,3 @@
--- Kuro Tickets Database Schema (MariaDB / MySQL + oxmysql)
--- Run this SQL file before starting the resource.
-
 CREATE TABLE IF NOT EXISTS `kuro_tickets` (
     `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
     `reporter_identifier` VARCHAR(64) NOT NULL,
@@ -17,6 +14,6 @@ CREATE TABLE IF NOT EXISTS `kuro_tickets` (
     `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`id`),
-    INDEX `idx_status_created` (`status`, `created_at` DESC),
+    INDEX `idx_status_created` (`status`, `created_at`),
     INDEX `idx_reporter` (`reporter_identifier`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
