@@ -1,4 +1,3 @@
--- NOTE: Zero polling loops in this client script -> guaranteed 0.00ms idle resmon.
 local isUiOpen = false
 
 local function setUiState(open, mode)
@@ -10,35 +9,38 @@ local function setUiState(open, mode)
     })
 end
 
--- Safely teleport admin with collision preloading so ped does not fall through map
+-- ล็อกตำแหน่ง entity ไว้ระหว่างรอ collision โหลด กันวาร์ปแล้วร่วงใต้แมพ
 local function teleportSafely(coords)
     local ped = PlayerPedId()
-    local x, y, z = coords.x + 0.0, coords.y + 0.0, coords.z + 0.5
+    local entity = IsPedInAnyVehicle(ped, false) and GetVehiclePedIsIn(ped, false) or ped
+    local x = coords.x + 0.0
+    local y = coords.y + 0.0
+    local z = coords.z + 0.5
 
     DoScreenFadeOut(250)
     Wait(260)
 
+    FreezeEntityPosition(entity, true)
     RequestCollisionAtCoord(x, y, z)
-    SetEntityCoords(ped, x, y, z, false, false, false, false)
+    SetEntityCoords(entity, x, y, z, false, false, false, false)
 
     local timeout = GetGameTimer() + 3000
-    while not HasCollisionLoadedAroundEntity(ped) and GetGameTimer() < timeout do
+    while not HasCollisionLoadedAroundEntity(entity) and GetGameTimer() < timeout do
         Wait(50)
     end
 
+    FreezeEntityPosition(entity, false)
     DoScreenFadeIn(250)
     ESX.ShowNotification(('วาร์ปไปยังพิกัด %.1f, %.1f, %.1f เรียบร้อย'):format(x, y, z))
 end
 
--- Command: Player opens /report UI
 RegisterCommand(Config.ReportCommand, function()
-    if isUiOpen then return end
+    if isUiOpen or IsPauseMenuActive() then return end
     setUiState(true, 'report')
 end, false)
 
--- Command: Admin opens /tickets dashboard (verified server-side)
 RegisterCommand(Config.AdminCommand, function()
-    if isUiOpen then return end
+    if isUiOpen or IsPauseMenuActive() then return end
     ESX.TriggerServerCallback('kuro_tickets:server:isAdmin', function(allowed)
         if not allowed then
             ESX.ShowNotification('~r~คุณไม่มีสิทธิ์เข้าถึงหน้าจัดการ Ticket')
@@ -52,7 +54,6 @@ if Config.AdminKeybind and Config.AdminKeybind ~= '' then
     RegisterKeyMapping(Config.AdminCommand, 'Open Kuro Tickets Admin Dashboard', 'keyboard', Config.AdminKeybind)
 end
 
--- NUI Callbacks
 RegisterNUICallback('close', function(_, cb)
     setUiState(false)
     cb({ ok = true })
@@ -90,12 +91,10 @@ RegisterNUICallback('teleportTicket', function(data, cb)
     end, ticketId)
 end)
 
--- Live alert sound for online admins when new ticket arrives
 RegisterNetEvent('kuro_tickets:client:adminAlert', function()
     PlaySoundFrontend(-1, 'ATM_WINDOW', 'HUD_FRONTEND_DEFAULT_SOUNDSET', true)
 end)
 
--- Prevent stuck NUI cursor if player dies or resource restarts
 AddEventHandler('esx:onPlayerDeath', function()
     if isUiOpen then
         setUiState(false)
